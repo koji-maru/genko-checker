@@ -152,6 +152,14 @@
         text-underline-offset: 4px;
       }
       .chip .badge.ending-badge { background: var(--ink); }
+      .result mark.slop {
+        text-decoration-line: underline;
+        text-decoration-style: wavy;
+        text-decoration-color: var(--accent);
+        text-decoration-thickness: 2px;
+        text-underline-offset: 4px;
+      }
+      .chip .badge.slop-badge { background: transparent; color: var(--warn); border: 1px solid var(--warn); }
 
       /* ---------- workspace ---------- */
       .workspace {
@@ -268,6 +276,13 @@
             </div>
             <p class="hint">「ました。でした。です。」「あった。あった。」のように、文末表現が隣り合う文で続いたときに色付けします。単語の近接とは別に、文の並びで判定します。です・ます系（です／ます／ました／でした／でしょう／ましょう など）は表記が違ってもすべて「丁寧体」としてまとめて数え、だった／あった なども同じ仲間として数えます。</p>
           </div>
+          <div class="ctl">
+            <span class="ctl-label" id="slopLabel">AI表現（Slop）</span>
+            <div class="pos-grid" role="group" aria-labelledby="slopLabel">
+              <label class="check"><input type="checkbox" id="slopCheck" checked /><span>AI表現をチェック</span></label>
+            </div>
+            <p class="hint">下のリストにあるAI生成文らしい表現を、繰り返しでなくても出現した時点で色付けします（波線の下線）。近接距離・品詞・長さの設定は効きません。</p>
+          </div>
           <div class="ctl action-ctl">
             <button type="button" class="primary" id="runBtn">チェックする</button>
             <p class="status loading" id="dictStatus"><span class="dot"></span><span id="dictStatusText">形態素解析の辞書を読み込んでいます…</span></p>
@@ -277,6 +292,11 @@
           <label class="ctl-label" for="customWords">チェックしたい語・表現（登録語）</label>
           <textarea id="customWords" class="custom-words" rows="3" placeholder="1行に1つ入力してください（例：ということ／気がした／にもかかわらず）"></textarea>
           <p class="hint">書き癖として気になる単語やフレーズを登録できます。形態素解析ではなく文字列そのままで探すので、複合表現も対象にできます。品詞・長さの設定は効かず、距離以内に再登場したら色付けします（重なる場合は長い登録語を優先）。登録内容はこのブラウザに保存されます（原稿テキストは保存されません）。</p>
+        </div>
+        <div class="ctl custom-ctl">
+          <label class="ctl-label" for="slopWords">AI表現（Slop）のリスト</label>
+          <textarea id="slopWords" class="custom-words" rows="6" placeholder="1行に1つ入力してください"></textarea>
+          <p class="hint">AI生成文らしい語・表現のリストです。形態素解析ではなく文字列そのままで探し、1回でも現れたら色付けします（重なる場合は長い表現を優先）。初期値はSlop語彙リストv1（195語）で、編集内容はこのブラウザに保存されます（原稿テキストは保存されません）。</p>
         </div>
         <div class="fallback-note" id="fallbackNote" hidden>
           形態素解析（kuromoji）の辞書を読み込めなかったため、簡易解析で動作しています。文字の種類の切れ目で単語を切り出す方式で、活用の同一視や品詞の絞り込みは行われません。
@@ -303,9 +323,9 @@
             <h2>チェック結果</h2>
             <span class="run-status" id="runStatus"></span>
           </div>
-          <p class="focus-hint" id="focusHint" hidden>色付けされた単語・文末（または上のチップ）にカーソルを合わせると、その出現箇所だけが際立ちます。クリックすると強調を固定でき、もう一度クリックするか本文の余白をクリックすると解除されます。文末の連続は破線の下線で区別しています。</p>
+          <p class="focus-hint" id="focusHint" hidden>色付けされた単語・文末（または上のチップ）にカーソルを合わせると、その出現箇所だけが際立ちます。クリックすると強調を固定でき、もう一度クリックするか本文の余白をクリックすると解除されます。文末の連続は破線の下線、AI表現は波線の下線で区別しています。</p>
           <div class="legend" id="legend" aria-label="色付けされた単語の一覧"></div>
-          <div class="result" id="result"><p class="placeholder">「チェックする」を押すと、近接して重複する単語が色付けされて表示されます。同じ単語には同じ色が付きます。文末表現が連続している場合は、その文末が破線の下線付きで色付けされます。単語・文末にカーソルを合わせる／クリックすると、その出現箇所だけを際立たせることができます。</p></div>
+          <div class="result" id="result"><p class="placeholder">「チェックする」を押すと、近接して重複する単語が色付けされて表示されます。同じ単語には同じ色が付きます。文末表現が連続している場合は、その文末が破線の下線付きで色付けされます。単語・文末にカーソルを合わせる／クリックすると、その出現箇所だけを際立たせることができます。AI表現（Slop）チェックが有効なときは、リストにある表現が出現した時点で波線の下線付きで色付けされます。</p></div>
         </section>
       </div>
       <input type="file" id="fileInput" accept=".txt,text/plain" hidden />
@@ -343,6 +363,8 @@
         var focusHint = document.getElementById('focusHint');
         var customWordsEl = document.getElementById('customWords');
         var endingCheck = document.getElementById('endingCheck');
+        var slopCheck = document.getElementById('slopCheck');
+        var slopWordsEl = document.getElementById('slopWords');
 
         var hoverKey = null;  // word key currently hovered (mark or chip)
         var lockedKey = null; // word key pinned by click
@@ -479,13 +501,78 @@
           try { window.localStorage.setItem(LS_KEY, customWordsEl.value); } catch (e) {}
         }
 
+        /* ---------- AI slop words ----------
+           Literal matching like the registered words, but every occurrence
+           is marked (no proximity requirement): a single cliché is enough
+           to be worth flagging. The default list is the Slop vocabulary
+           list v1 (195 entries) for recruitment-PR / interview prose;
+           the user can edit it in the textarea and edits persist. */
+        var SLOP_LS_KEY = 'tangoKinbouChecker.slopWords';
+        var DEFAULT_SLOP_WORDS = [
+            '効く', '効いてくる', '溶かす', '解きほぐ', '紐解く', '切り拓',
+            '切り開', '寄り添', '伴走', '刺さる', '落とし込む', '深掘り',
+            '掘り下げる', '紡ぐ', '育む', '心に響く', '胸に響く', '心が震え',
+            '胸が熱くな', '背中を押す', '背中を押してくれる', '扉を開く', '息づ', '根を張る',
+            '芽生える', '花開く', '実を結ぶ', '解き放', '羽ばた', '駆け抜ける',
+            '刻む', '編み出す', '織りなす', '描き出す', '想いを込め', '思いを込め',
+            '解像度', '土台', '地平', '手触り', '肌感', '温度感',
+            '熱量', '文脈', '粒度', '余白', '言語化', '腹落ち',
+            '本質', '核心', '勝ち筋', '導線', '世界観', '第一歩',
+            '鍵を握る', 'カギを握る', '向こう側', '真理', '深淵', '究極',
+            '境地', '美学', '凝縮', '結晶', 'かけがえのない', '唯一無二',
+            '至高', '珠玉', '存在感を放つ', '輝きを放つ', '人間力', '底力',
+            '真価', '真骨頂', '真髄', '本来の姿', '熱い想い', '熱い思い',
+            '情熱を注ぐ', '情熱を傾ける', '情熱を燃やす', '感動で胸がいっぱい', '涙が溢れ', '涙があふれ',
+            '期待が高ま', '今後の活躍に期待', 'さらなる活躍', 'さらなる飛躍', '新たな地平', '新たなステージ',
+            '新たな一歩', '新しい景色', '見たことのない景色', '未来を切り拓く', '未来を切り開く', '夢を追い続け',
+            '夢を叶える', '夢をかなえる', '笑顔があふれる', '笑顔あふれる', '笑顔の絶えない', '絆を深め',
+            '絆を育み', '絆を大切に', '絆を紡', '絆を結ぶ', '絆を強め', '仲間とともに成長',
+            '仲間と共に成長', 'ともに成長し', '共に成長し', '成長できる環境', '成長できる会社', '成長できる職場',
+            '挑戦できる環境', '挑戦できる会社', '挑戦できる職場', '挑戦し続け', '挑戦を続け', '風通しの良い',
+            '風通しのよい', '風通しが良い', '風通しがよい', 'アットホームな', '若手が活躍', '若手の活躍',
+            'のびのびと働ける', 'のびのび働ける', 'いきいきと働ける', 'イキイキと働ける', '自分らしく働ける', '自分らしく輝ける',
+            '自分らしさを大切に', '自分らしさを発揮', '輝ける場所', '輝ける環境', '輝ける会社', '輝ける職場',
+            '活躍できる場所', '活躍できる環境', '活躍できる会社', '活躍できる職場', '活躍の場', '活躍の舞台',
+            '可能性を広げ', '可能性を最大限', '可能性を引き出', '可能性を信じて', '可能性に挑戦', '無限の可能性',
+            '可能性を秘め', '圧倒的', 'まさに', '力強', '確か', '静かに',
+            'じわりと', 'じわじわと', '本質的に', 'まず間違いなく', '間違いなく', '紛れもなく',
+            '疑いようもなく', '疑いようのない', '誰もが認める', '知る人ぞ知る', 'いかがでしたでしょうか', 'いかがだったでしょうか',
+            'と言えるでしょう', 'と言っても過言ではありません', 'と言っても過言ではない', 'ではないでしょうか', 'のではないでしょうか', '結論から言うと',
+            '結論からいうと', '結論を先に言うと', 'ポイントだけ先に言うと', 'ざっくり言うと', '大きく分けると', '本記事では',
+            '重要なのは', '重要なポイントは', '重要なことは', '重要なのはバランス', 'ここがポイント', 'ここが重要',
+            'ここが肝心', 'ここが大切', 'ここがミソ', 'ここが決め手', 'ここが勝負', 'ここが分かれ目',
+            'ここが転機', 'ここが分岐点', 'ここがターニングポイント'
+          ];
+
+        function getSlopWords() {
+          var seen = {};
+          var out = [];
+          slopWordsEl.value.split(/\r?\n/).forEach(function (line) {
+            var w = line.trim();
+            if (w && !seen[w]) { seen[w] = true; out.push(w); }
+          });
+          return out;
+        }
+
+        function loadSlopWords() {
+          try {
+            var v = window.localStorage.getItem(SLOP_LS_KEY);
+            if (v) { slopWordsEl.value = v; return; }
+          } catch (e) { /* storage unavailable: fall through to the default list */ }
+          slopWordsEl.value = DEFAULT_SLOP_WORDS.join('\n');
+        }
+
+        function saveSlopWords() {
+          try { window.localStorage.setItem(SLOP_LS_KEY, slopWordsEl.value); } catch (e) {}
+        }
+
         function getSettings() {
           var cats = {};
           document.querySelectorAll('[data-pos]').forEach(function (b) { cats[b.getAttribute('data-pos')] = b.checked; });
           var dist = parseInt(distNum.value, 10);
           if (isNaN(dist)) dist = 200;
           dist = Math.max(50, Math.min(1000, dist));
-          return { cats: cats, minLen: minLenValue, dist: dist, customWords: getCustomWords(), ending: !endingCheck || endingCheck.checked };
+          return { cats: cats, minLen: minLenValue, dist: dist, customWords: getCustomWords(), ending: !endingCheck || endingCheck.checked, slop: !slopCheck || slopCheck.checked, slopWords: getSlopWords() };
         }
 
         /* ---------- sentence-ending patterns ----------
@@ -647,6 +734,16 @@
             });
             marked = marked.concat(endingMarks);
           }
+          var slopMarks = settings.slop ? findSlopMarks(text, settings.slopWords) : [];
+          if (slopMarks.length) {
+            // Slop marks win over overlapping word and ending marks, but
+            // not over registered-word marks (the user's own list).
+            marked = marked.filter(function (mk) {
+              if (mk.custom) return true;
+              return !slopMarks.some(function (sm) { return mk.start < sm.end && sm.start < mk.end; });
+            });
+            marked = marked.concat(slopMarks);
+          }
           marked.sort(function (a, b) { return a.start - b.start || b.end - a.end; });
           var merged = [];
           marked.forEach(function (mk) {
@@ -655,16 +752,18 @@
               if (last.id === mk.id && mk.end > last.end) last.end = mk.end;
               return;
             }
-            merged.push({ start: mk.start, end: mk.end, id: mk.id, label: mk.label, custom: mk.custom, ending: !!mk.ending });
+            merged.push({ start: mk.start, end: mk.end, id: mk.id, label: mk.label, custom: mk.custom, ending: !!mk.ending, slop: !!mk.slop });
           });
           var endingCounts = {};
+          var slopCounts = {};
           merged.forEach(function (mk) {
             if (mk.ending) endingCounts[mk.id] = (endingCounts[mk.id] || 0) + 1;
+            if (mk.slop) slopCounts[mk.id] = (slopCounts[mk.id] || 0) + 1;
           });
           var colorOf = new Map();
           merged.forEach(function (mk) {
             if (!colorOf.has(mk.id)) {
-              colorOf.set(mk.id, { color: PALETTE[colorOf.size % PALETTE.length], label: mk.label, custom: mk.custom, ending: !!mk.ending, count: endingCounts[mk.id] || 0 });
+              colorOf.set(mk.id, { color: PALETTE[colorOf.size % PALETTE.length], label: mk.label, custom: mk.custom, ending: !!mk.ending, slop: !!mk.slop, count: endingCounts[mk.id] || slopCounts[mk.id] || 0 });
             }
           });
           return { marked: merged, colorOf: colorOf };
@@ -698,6 +797,32 @@
               var o = occs[Number(idx)];
               marks.push({ start: o.start, end: o.end, id: 'c:' + w, label: w, custom: true });
             });
+          });
+          return marks;
+        }
+
+        /* Literal matching for AI slop expressions. Unlike the registered
+           words above, EVERY occurrence is marked: the point is to flag a
+           cliché even when it appears only once. Longer entries win
+           overlaps, as with the registered words. */
+        function findSlopMarks(text, words) {
+          if (!words || !words.length) return [];
+          var sorted = words.slice().sort(function (a, b) { return b.length - a.length; });
+          var claimed = [];
+          var marks = [];
+          sorted.forEach(function (w) {
+            var from = 0;
+            while (from <= text.length - w.length) {
+              var found = text.indexOf(w, from);
+              if (found === -1) break;
+              var o = { start: found, end: found + w.length };
+              var overlaps = claimed.some(function (c) { return o.start < c.end && c.start < o.end; });
+              if (!overlaps) {
+                claimed.push(o);
+                marks.push({ start: o.start, end: o.end, id: 's:' + w, label: w, custom: false, slop: true });
+              }
+              from = found + 1;
+            }
           });
           return marks;
         }
@@ -750,7 +875,7 @@
             if (mk.start < cur) return;
             var info = res.colorOf.get(mk.id);
             html += esc(text.slice(cur, mk.start));
-            html += '<mark data-key="' + escAttr(mk.id) + '"' + (mk.custom ? ' class="custom"' : (mk.ending ? ' class="ending"' : '')) + ' style="background:' + info.color[0] + ';color:' + info.color[1] + '">' + esc(text.slice(mk.start, mk.end)) + '</mark>';
+            html += '<mark data-key="' + escAttr(mk.id) + '"' + (mk.custom ? ' class="custom"' : (mk.ending ? ' class="ending"' : (mk.slop ? ' class="slop"' : ''))) + ' style="background:' + info.color[0] + ';color:' + info.color[1] + '">' + esc(text.slice(mk.start, mk.end)) + '</mark>';
             cur = mk.end;
           });
           html += esc(text.slice(cur));
@@ -758,7 +883,7 @@
 
           var chips = '';
           res.colorOf.forEach(function (info, id) {
-            chips += '<button type="button" class="chip" data-key="' + escAttr(id) + '"><i style="background:' + info.color[0] + '"></i>' + esc(info.label) + (info.ending && info.count ? ' ×' + info.count : '') + (info.custom ? '<span class="badge">登録語</span>' : '') + (info.ending ? '<span class="badge ending-badge">文末連続</span>' : '') + '</button>';
+            chips += '<button type="button" class="chip" data-key="' + escAttr(id) + '"><i style="background:' + info.color[0] + '"></i>' + esc(info.label) + (info.ending && info.count ? ' ×' + info.count : '') + (info.slop && info.count >= 2 ? ' ×' + info.count : '') + (info.custom ? '<span class="badge">登録語</span>' : '') + (info.ending ? '<span class="badge ending-badge">文末連続</span>' : '') + (info.slop ? '<span class="badge slop-badge">AI表現</span>' : '') + '</button>';
           });
           legendEl.innerHTML = chips;
           legendEl.className = 'legend show';
@@ -834,6 +959,13 @@
           clearTimeout(customTimer);
           customTimer = setTimeout(refreshFromCache, 200);
         });
+        if (slopCheck) slopCheck.addEventListener('change', refreshFromCache);
+        var slopTimer = null;
+        slopWordsEl.addEventListener('input', function () {
+          saveSlopWords();
+          clearTimeout(slopTimer);
+          slopTimer = setTimeout(refreshFromCache, 200);
+        });
         document.querySelectorAll('.seg-btn').forEach(function (btn) {
           btn.addEventListener('click', function () {
             minLenValue = parseInt(btn.getAttribute('data-minlen'), 10);
@@ -878,7 +1010,7 @@
           cache = { text: null, tokens: null, mode: null };
           updateCharCount();
           resetFocus();
-          resultEl.innerHTML = '<p class="placeholder">「チェックする」を押すと、近接して重複する単語が色付けされて表示されます。同じ単語には同じ色が付きます。文末表現が連続している場合は、その文末が破線の下線付きで色付けされます。単語・文末にカーソルを合わせる／クリックすると、その出現箇所だけを際立たせることができます。</p>';
+          resultEl.innerHTML = '<p class="placeholder">「チェックする」を押すと、近接して重複する単語が色付けされて表示されます。同じ単語には同じ色が付きます。文末表現が連続している場合は、その文末が破線の下線付きで色付けされます。単語・文末にカーソルを合わせる／クリックすると、その出現箇所だけを際立たせることができます。AI表現（Slop）チェックが有効なときは、リストにある表現が出現した時点で波線の下線付きで色付けされます。</p>';
           legendEl.className = 'legend';
           legendEl.innerHTML = '';
           focusHint.hidden = true;
@@ -948,6 +1080,7 @@
         });
 
         loadCustomWords();
+        loadSlopWords();
         setDictStatus();
         loadDict();
       })();
